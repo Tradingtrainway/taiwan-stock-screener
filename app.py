@@ -1,6 +1,6 @@
 import datetime
 import os
-import random
+import random	
 import re
 from zoneinfo import ZoneInfo
 
@@ -1362,46 +1362,7 @@ def fetch_all_disposal_stocks(refresh_key):
     }
 
     return df, meta
-# =========================================================
-# 通用 Streamlit API 介面（供 Google Apps Script 抓取）
-# =========================================================
-import streamlit as st
 
-if st.query_params.get("api") == "json":
-    target_data = None
-
-    # 1. 智慧尋找您 app.py 裡面可能儲存處置股票的變數
-    possible_vars = [
-        "df_disposition",
-        "disposition_df",
-        "df_dis",
-        "df",
-        "data",
-        "disposition_data",
-    ]
-
-    for var_name in possible_vars:
-        if var_name in locals():
-            target_data = locals()[var_name]
-            break
-        elif var_name in globals():
-            target_data = globals()[var_name]
-            break
-
-    # 2. 轉為 JSON 輸出
-    if target_data is not None:
-        try:
-            # 如果是 DataFrame
-            if hasattr(target_data, "to_dict"):
-                st.json(target_data.to_dict(orient="records"))
-            else:
-                st.json(target_data)
-        except Exception as e:
-            st.json({"error": str(e)})
-    else:
-        st.json({"error": "找不到處置股票資料變數，請確認 DataFrame 變數名稱"})
-
-    st.stop()
 
 # ============================================================
 # 其他 AI / Screener 原邏輯
