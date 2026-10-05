@@ -1363,20 +1363,44 @@ def fetch_all_disposal_stocks(refresh_key):
 
     return df, meta
 # =========================================================
-# 新增 API 介面：供 Google Apps Script 抓取處置股票 JSON 資料
+# 通用 Streamlit API 介面（供 Google Apps Script 抓取）
 # =========================================================
-query_params = st.query_params
+import streamlit as st
 
-# 當網址後面加上 ?api=json 時（例如：https://your-app.streamlit.app/?api=json）
-if query_params.get("api") == "json":
-    # 假設您處理好的處置股票 DataFrame 變數名稱叫做 df_disposition
-    # 請將 df_disposition 替換成您程式碼中儲存處置股票的 DataFrame 變數名稱
-    if "df_disposition" in locals() or "df_disposition" in globals():
-        st.json(df_disposition.to_dict(orient="records"))
+if st.query_params.get("api") == "json":
+    target_data = None
+
+    # 1. 智慧尋找您 app.py 裡面可能儲存處置股票的變數
+    possible_vars = [
+        "df_disposition",
+        "disposition_df",
+        "df_dis",
+        "df",
+        "data",
+        "disposition_data",
+    ]
+
+    for var_name in possible_vars:
+        if var_name in locals():
+            target_data = locals()[var_name]
+            break
+        elif var_name in globals():
+            target_data = globals()[var_name]
+            break
+
+    # 2. 轉為 JSON 輸出
+    if target_data is not None:
+        try:
+            # 如果是 DataFrame
+            if hasattr(target_data, "to_dict"):
+                st.json(target_data.to_dict(orient="records"))
+            else:
+                st.json(target_data)
+        except Exception as e:
+            st.json({"error": str(e)})
     else:
-        st.json({"error": "找不到處置股票資料變數"})
-    
-    # 停止渲染後續的網頁 UI，只輸出 JSON
+        st.json({"error": "找不到處置股票資料變數，請確認 DataFrame 變數名稱"})
+
     st.stop()
 
 # ============================================================
