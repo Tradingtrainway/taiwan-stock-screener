@@ -1362,7 +1362,22 @@ def fetch_all_disposal_stocks(refresh_key):
     }
 
     return df, meta
+# =========================================================
+# 新增 API 介面：供 Google Apps Script 抓取處置股票 JSON 資料
+# =========================================================
+query_params = st.query_params
 
+# 當網址後面加上 ?api=json 時（例如：https://your-app.streamlit.app/?api=json）
+if query_params.get("api") == "json":
+    # 假設您處理好的處置股票 DataFrame 變數名稱叫做 df_disposition
+    # 請將 df_disposition 替換成您程式碼中儲存處置股票的 DataFrame 變數名稱
+    if "df_disposition" in locals() or "df_disposition" in globals():
+        st.json(df_disposition.to_dict(orient="records"))
+    else:
+        st.json({"error": "找不到處置股票資料變數"})
+    
+    # 停止渲染後續的網頁 UI，只輸出 JSON
+    st.stop()
 
 # ============================================================
 # 其他 AI / Screener 原邏輯
