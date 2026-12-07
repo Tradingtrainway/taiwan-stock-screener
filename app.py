@@ -2395,7 +2395,7 @@ with tab2:
         selected_option = st.selectbox(
             "🎯 請選擇欲深入分析的處置股標的：",
             options=options,
-            index=1 if len(options) > 1 else 0,
+            index=0,
             help="『查看全部處置股』會一次呼叫大量外部 API（價格、籌碼、同族群），處置股多時會比較慢。",
         )
         if selected_option == "查看全部處置股":
@@ -2408,150 +2408,155 @@ with tab2:
         current_disposal_ids = tuple(df_all_disp["stock_id"].astype(str).tolist())
 
         for _, row in target_df.iterrows():
-            sid, sname, mkt = row["stock_id"], row["stock_name"], row["market"]
-            ind = get_industry_label(sid)
-            st.markdown(f"### 📌 **{sid} {sname}** `{ind}` ({mkt})")
-            st.caption(
-                f"📅 狀態：{row['status']} ｜ 處置期間：{row['start_dt']} ～ {row['end_dt']} ｜ "
-                f"📢 公告日期：{row['announce_date'] or '—'}"
-            )
-            if row["reason"]:
-                st.caption(f"⚠️ 處置條件：{row['reason']}")
-            if row["measure"]:
-                st.caption(f"🛠️ 處置措施：{row['measure']}")
-
-            col_chart, col_ai = st.columns([1.6, 1])
-
-            mt = "tpex" if mkt == "上櫃" else "twse"
-            df_long = fetch_stock_history_year(sid, mt)
-            if df_long is not None and not df_long.empty:
-                df_stock_k = df_long.tail(66).reset_index(drop=True)
-            else:
-                df_stock_k = fetch_stock_data_robust(sid)
-            if df_stock_k is None or df_stock_k.empty:
-                st.error(f"⚠️ {sid} {sname}：無法取得真實價格資料，已略過 K 線與模型分析（不使用任何模擬資料）。")
-                st.markdown("---")
-                continue
-
-            end_date_chip = get_latest_trade_date().strftime("%Y-%m-%d")
-            start_date_chip = (get_latest_trade_date() - datetime.timedelta(days=100)).strftime("%Y-%m-%d")
-            chip_bundle = fetch_disposal_chip_data(sid, start_date_chip, end_date_chip)
-            peer_context = build_peer_capital_context(
-                stock_id=sid, market=mkt, df_stock=df_stock_k, df_benchmark=df_taiex,
-                current_disposal_ids=current_disposal_ids, df_stock_long=df_long,
-            )
-            event_model = analyze_disposal_event_model(
-                df_stock=df_stock_k, chip_bundle=chip_bundle, df_benchmark=df_taiex,
-                peer_context=peer_context, stock_id=sid, market=mkt,
-                start_dt=row["start_dt"], end_dt=row["end_dt"],
-                reason=row.get("reason", ""), measure=row.get("measure", ""),
-                disposition_cnt=row.get("disposition_cnt"),
-            )
-
-            with col_chart:
-                chart_key = f"disposal_kline_{sid}_{row['start_dt']}_{row['end_dt']}_{row['status']}"
-                st.plotly_chart(
-                    draw_kline(df_stock_k, f"{sid} {sname} ({ind})"),
-                    use_container_width=True, key=chart_key,
+            try:
+                sid, sname, mkt = row["stock_id"], row["stock_name"], row["market"]
+                ind = get_industry_label(sid)
+                st.markdown(f"### 📌 **{sid} {sname}** `{ind}` ({mkt})")
+                st.caption(
+                    f"📅 狀態：{row['status']} ｜ 處置期間：{row['start_dt']} ～ {row['end_dt']} ｜ "
+                    f"📢 公告日期：{row['announce_date'] or '—'}"
                 )
+                if row["reason"]:
+                    st.caption(f"⚠️ 處置條件：{row['reason']}")
+                if row["measure"]:
+                    st.caption(f"🛠️ 處置措施：{row['measure']}")
 
-            with col_ai:
-                if event_model["risk_level"] == "資料不足":
-                    st.warning("⚠️ " + "；".join(event_model["signals"]))
+                col_chart, col_ai = st.columns([1.6, 1])
+
+                mt = "tpex" if mkt == "上櫃" else "twse"
+                df_long = fetch_stock_history_year(sid, mt)
+                if df_long is not None and not df_long.empty:
+                    df_stock_k = df_long.tail(66).reset_index(drop=True)
+                else:
+                    df_stock_k = fetch_stock_data_robust(sid)
+                if df_stock_k is None or df_stock_k.empty:
+                    st.error(f"⚠️ {sid} {sname}：無法取得真實價格資料，已略過 K 線與模型分析（不使用任何模擬資料）。")
                     st.markdown("---")
                     continue
-                f = event_model["features"]
-                st.metric("處置事件綜合分數", f"{event_model['score']} / 100", delta=event_model["direction"])
-                st.write(
-                    f"**事件層：** {event_model['event_score']} / 100 "
-                    f"｜ **資金環境層：** {event_model['capital_score']} / 100"
-                )
-                st.write(f"**事件風險：** {event_model['risk_level']}")
-                st.write(f"**處置進度：** {f['處置進度']} ｜ **處置期間報酬：** {fmt_pct(f['處置期間報酬'])}")
 
-                st.markdown("#### 🌐 1. 市場環境 Market Regime")
-                st.write(
-                    f"**市場環境：** {f['大盤環境']} ｜ **分數：** {f['大盤環境分數']}/100 "
-                    f"｜ **5日：** {fmt_pct(f['大盤5日報酬'])} ｜ **20日：** {fmt_pct(f['大盤20日報酬'])}"
+                end_date_chip = get_latest_trade_date().strftime("%Y-%m-%d")
+                start_date_chip = (get_latest_trade_date() - datetime.timedelta(days=100)).strftime("%Y-%m-%d")
+                chip_bundle = fetch_disposal_chip_data(sid, start_date_chip, end_date_chip)
+                peer_context = build_peer_capital_context(
+                    stock_id=sid, market=mkt, df_stock=df_stock_k, df_benchmark=df_taiex,
+                    current_disposal_ids=current_disposal_ids, df_stock_long=df_long,
                 )
-                st.markdown("#### 🏭 2. 同族群未處置 Peer Relative Strength")
-                st.write(
-                    f"**官方產業：** {f['官方產業']} ｜ **未處置家數：** {f['同族群未處置家數']} 檔 "
-                    f"｜ **有資料：** {f['同族群有資料家數']} 檔"
+                event_model = analyze_disposal_event_model(
+                    df_stock=df_stock_k, chip_bundle=chip_bundle, df_benchmark=df_taiex,
+                    peer_context=peer_context, stock_id=sid, market=mkt,
+                    start_dt=row["start_dt"], end_dt=row["end_dt"],
+                    reason=row.get("reason", ""), measure=row.get("measure", ""),
+                    disposition_cnt=row.get("disposition_cnt"),
                 )
-                st.write(
-                    f"**5D RS：** {fmt_pct(f['5日族群相對強弱'])} ｜ "
-                    f"**10D RS：** {fmt_pct(f['10日族群相對強弱'])} ｜ "
-                    f"**20D RS：** {fmt_pct(f['20日族群相對強弱'])}"
-                )
-                st.write(
-                    f"**族群5D中位數：** {fmt_pct(f['族群5日中位數'])} ｜ "
-                    f"**5D上漲廣度：** {'—' if f['族群5日廣度'] is None else format(f['族群5日廣度'], '.0f') + '%'}"
-                )
-                st.markdown("#### 📊 3. 自身52週日報酬 PR 相對強弱")
-                st.write(
-                    f"**個股當日：** {fmt_pct(f['個股當日報酬'])} ｜ **大盤當日：** {fmt_pct(f['大盤當日報酬'])} ｜ "
-                    f"**個股超額：** {fmt_pct(f['個股超額報酬'])}"
-                )
-                _pr = lambda v: "—" if v is None else f"{v:.0f} PR"
-                st.write(
-                    f"**個股自身52W PR：** {_pr(f['個股自身52W日報酬PR'])} ｜ "
-                    f"**大盤自身52W PR：** {_pr(f['大盤當日PR'])} ｜ "
-                    f"**PR差：** {'—' if f['PR差'] is None else format(f['PR差'], '+.0f')}"
-                )
-                st.caption(
-                    f"📚 基準樣本：個股前 {int(f['個股52W日報酬樣本數'] or 0)} 日、"
-                    f"大盤前 {int(f['大盤52W日報酬樣本數'] or 0)} 日；排除當日，避免 look-ahead。"
-                )
-                st.markdown("#### 📌 4. 原事件 / 個股條件")
-                vt = lambda v: "—" if v is None else f"{v:.2f}x"
-                st.write(
-                    f"**5日：** {fmt_pct(f['5日報酬'])} ｜ **20日：** {fmt_pct(f['20日報酬'])} ｜ "
-                    f"**BIAS20：** {fmt_pct(f['BIAS20'])}"
-                )
-                st.write(
-                    f"**量能比20MA：** {vt(f['量能比20MA'])} ｜ **量能比處置期均量：** {vt(f['量能比處置期均量'])} ｜ "
-                    f"**處置期均量/處置前：** {vt(f['處置期均量/處置前'])}"
-                )
-                st.write(
-                    f"**法人5日：** {fmt_lots(f['法人5日淨買超'])} ｜ **外資：** {fmt_lots(f['外資5日淨買超'])} ｜ "
-                    f"**投信：** {fmt_lots(f['投信5日淨買超'])} ｜ **自營：** {fmt_lots(f['自營5日淨買超'])}"
-                )
-                st.write(
-                    f"**融資10日變化：** {fmt_pct(f['融資10日變化'])} ｜ **融券10日變化：** {fmt_pct(f['融券10日變化'])}"
-                )
-                st.caption("⚠️ 以上為初版事件型 heuristic 分數，不是歷史回測勝率；正式權重應由歷史處置事件回測校準。")
-                if event_model["signals"]:
-                    st.write("**模型關鍵訊號：**")
-                    for signal in list(dict.fromkeys(event_model["signals"])):
-                        st.write(signal)
-                if peer_context.get("peer_names"):
-                    with st.expander("🔎 查看同族群未處置樣本", expanded=False):
-                        st.write("、".join(peer_context["peer_names"]))
-                if chip_bundle.get("error"):
-                    with st.expander("⚠️ 籌碼資料來源狀態", expanded=False):
-                        for err in chip_bundle["error"]:
-                            st.warning(err)
 
-                latest_close = safe_float(df_stock_k["close"].iloc[-1])
-                ma20 = safe_float(df_stock_k["close"].tail(20).mean())
-                if ma20 is not None and latest_close is not None:
-                    stop_loss = round(ma20 * 0.97, 2)
-                    if latest_close < stop_loss:
-                        st.write(f"**模型風險線：** {stop_loss:.2f} 元（20MA × 97%）｜ 🔴 現價 {latest_close:.2f} 已低於風險線")
+                with col_chart:
+                    chart_key = f"disposal_kline_{sid}_{row['start_dt']}_{row['end_dt']}_{row['status']}"
+                    st.plotly_chart(
+                        draw_kline(df_stock_k, f"{sid} {sname} ({ind})"),
+                        use_container_width=True, key=chart_key,
+                    )
+
+                with col_ai:
+                    if event_model["risk_level"] == "資料不足":
+                        st.warning("⚠️ " + "；".join(event_model["signals"]))
+                        st.markdown("---")
+                        continue
+                    f = event_model["features"]
+                    st.metric("處置事件綜合分數", f"{event_model['score']} / 100", delta=event_model["direction"])
+                    st.write(
+                        f"**事件層：** {event_model['event_score']} / 100 "
+                        f"｜ **資金環境層：** {event_model['capital_score']} / 100"
+                    )
+                    st.write(f"**事件風險：** {event_model['risk_level']}")
+                    st.write(f"**處置進度：** {f['處置進度']} ｜ **處置期間報酬：** {fmt_pct(f['處置期間報酬'])}")
+
+                    st.markdown("#### 🌐 1. 市場環境 Market Regime")
+                    st.write(
+                        f"**市場環境：** {f['大盤環境']} ｜ **分數：** {f['大盤環境分數']}/100 "
+                        f"｜ **5日：** {fmt_pct(f['大盤5日報酬'])} ｜ **20日：** {fmt_pct(f['大盤20日報酬'])}"
+                    )
+                    st.markdown("#### 🏭 2. 同族群未處置 Peer Relative Strength")
+                    st.write(
+                        f"**官方產業：** {f['官方產業']} ｜ **未處置家數：** {f['同族群未處置家數']} 檔 "
+                        f"｜ **有資料：** {f['同族群有資料家數']} 檔"
+                    )
+                    st.write(
+                        f"**5D RS：** {fmt_pct(f['5日族群相對強弱'])} ｜ "
+                        f"**10D RS：** {fmt_pct(f['10日族群相對強弱'])} ｜ "
+                        f"**20D RS：** {fmt_pct(f['20日族群相對強弱'])}"
+                    )
+                    st.write(
+                        f"**族群5D中位數：** {fmt_pct(f['族群5日中位數'])} ｜ "
+                        f"**5D上漲廣度：** {'—' if f['族群5日廣度'] is None else format(f['族群5日廣度'], '.0f') + '%'}"
+                    )
+                    st.markdown("#### 📊 3. 自身52週日報酬 PR 相對強弱")
+                    st.write(
+                        f"**個股當日：** {fmt_pct(f['個股當日報酬'])} ｜ **大盤當日：** {fmt_pct(f['大盤當日報酬'])} ｜ "
+                        f"**個股超額：** {fmt_pct(f['個股超額報酬'])}"
+                    )
+                    _pr = lambda v: "—" if v is None else f"{v:.0f} PR"
+                    st.write(
+                        f"**個股自身52W PR：** {_pr(f['個股自身52W日報酬PR'])} ｜ "
+                        f"**大盤自身52W PR：** {_pr(f['大盤當日PR'])} ｜ "
+                        f"**PR差：** {'—' if f['PR差'] is None else format(f['PR差'], '+.0f')}"
+                    )
+                    st.caption(
+                        f"📚 基準樣本：個股前 {int(f['個股52W日報酬樣本數'] or 0)} 日、"
+                        f"大盤前 {int(f['大盤52W日報酬樣本數'] or 0)} 日；排除當日，避免 look-ahead。"
+                    )
+                    st.markdown("#### 📌 4. 原事件 / 個股條件")
+                    vt = lambda v: "—" if v is None else f"{v:.2f}x"
+                    st.write(
+                        f"**5日：** {fmt_pct(f['5日報酬'])} ｜ **20日：** {fmt_pct(f['20日報酬'])} ｜ "
+                        f"**BIAS20：** {fmt_pct(f['BIAS20'])}"
+                    )
+                    st.write(
+                        f"**量能比20MA：** {vt(f['量能比20MA'])} ｜ **量能比處置期均量：** {vt(f['量能比處置期均量'])} ｜ "
+                        f"**處置期均量/處置前：** {vt(f['處置期均量/處置前'])}"
+                    )
+                    st.write(
+                        f"**法人5日：** {fmt_lots(f['法人5日淨買超'])} ｜ **外資：** {fmt_lots(f['外資5日淨買超'])} ｜ "
+                        f"**投信：** {fmt_lots(f['投信5日淨買超'])} ｜ **自營：** {fmt_lots(f['自營5日淨買超'])}"
+                    )
+                    st.write(
+                        f"**融資10日變化：** {fmt_pct(f['融資10日變化'])} ｜ **融券10日變化：** {fmt_pct(f['融券10日變化'])}"
+                    )
+                    st.caption("⚠️ 以上為初版事件型 heuristic 分數，不是歷史回測勝率；正式權重應由歷史處置事件回測校準。")
+                    if event_model["signals"]:
+                        st.write("**模型關鍵訊號：**")
+                        for signal in list(dict.fromkeys(event_model["signals"])):
+                            st.write(signal)
+                    if peer_context.get("peer_names"):
+                        with st.expander("🔎 查看同族群未處置樣本", expanded=False):
+                            st.write("、".join(peer_context["peer_names"]))
+                    if chip_bundle.get("error"):
+                        with st.expander("⚠️ 籌碼資料來源狀態", expanded=False):
+                            for err in chip_bundle["error"]:
+                                st.warning(err)
+
+                    latest_close = safe_float(df_stock_k["close"].iloc[-1])
+                    ma20 = safe_float(df_stock_k["close"].tail(20).mean())
+                    if ma20 is not None and latest_close is not None:
+                        stop_loss = round(ma20 * 0.97, 2)
+                        if latest_close < stop_loss:
+                            st.write(f"**模型風險線：** {stop_loss:.2f} 元（20MA × 97%）｜ 🔴 現價 {latest_close:.2f} 已低於風險線")
+                        else:
+                            st.write(f"**模型風險線：** {stop_loss:.2f} 元（20MA × 97%）")
+                    score = event_model["score"]
+                    if score >= 75:
+                        advice = "事件特徵偏強，可觀察出關後第一個交易日的量價是否延續；不要單靠模型分數追價。"
+                    elif score >= 60:
+                        advice = "偏多但仍需確認出關後量價；若跌破20MA，事件優勢可能快速減弱。"
+                    elif score >= 45:
+                        advice = "事件特徵中性，等待價格與量能表態；不宜把處置結束本身視為買進訊號。"
                     else:
-                        st.write(f"**模型風險線：** {stop_loss:.2f} 元（20MA × 97%）")
-                score = event_model["score"]
-                if score >= 75:
-                    advice = "事件特徵偏強，可觀察出關後第一個交易日的量價是否延續；不要單靠模型分數追價。"
-                elif score >= 60:
-                    advice = "偏多但仍需確認出關後量價；若跌破20MA，事件優勢可能快速減弱。"
-                elif score >= 45:
-                    advice = "事件特徵中性，等待價格與量能表態；不宜把處置結束本身視為買進訊號。"
-                else:
-                    advice = "事件風險偏高，優先觀察是否跌破20MA與法人持續賣超，避免僅因出關而預設反彈。"
-                st.info(f"💡 **事件型策略建議：** {advice}")
-            st.markdown("---")
+                        advice = "事件風險偏高，優先觀察是否跌破20MA與法人持續賣超，避免僅因出關而預設反彈。"
+                    st.info(f"💡 **事件型策略建議：** {advice}")
+                st.markdown("---")
+            except Exception as exc:
+                LOG.exception('處置股 %s 分析失敗', row.get('stock_id'))
+                st.error(f"⚠️ {row.get('stock_id')} {row.get('stock_name')} 分析時發生錯誤，已略過此檔：{exc}")
+                st.markdown("---")
 
 # ============================================================
 # TAB 3：AI 動能與熱力圖（全部使用真實收盤資料）
