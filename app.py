@@ -2168,6 +2168,28 @@ def fmt_lots(value):
     return "—" if value is None else f"{value / 1000:+,.0f} 張"
 
 
+def apply_sector_cap(df, sector_col, cap, sort_col, ascending=False):
+    """同一族群最多顯示 cap 檔（依 sort_col 排序後取前幾名）；cap<=0 代表不限。"""
+    if df is None or df.empty or not cap or int(cap) <= 0 or sort_col not in df.columns:
+        return df
+    d = df.sort_values(sort_col, ascending=ascending)
+    return d.groupby(sector_col, sort=False).head(int(cap)).sort_values(sort_col, ascending=ascending)
+
+
+def sector_concentration_note(df, sector_col, warn_share=0.5, min_n=4):
+    """回傳 (說明文字, 是否集中警示)。名單過度集中於單一族群時提醒分散效果有限。"""
+    if df is None or df.empty or sector_col not in df.columns:
+        return None, False
+    counts = df[sector_col].value_counts()
+    n = int(len(df))
+    share = float(counts.iloc[0]) / n
+    text = "🧺 名單族群分布：" + "、".join(f"{k} {v} 檔" for k, v in counts.head(5).items())
+    warn = n >= min_n and share >= warn_share
+    if warn:
+        text += f"｜⚠️ {share:.0%} 集中在「{counts.index[0]}」，題材降溫時可能同步下跌，分散效果有限"
+    return text, warn
+
+
 # ============================================================
 # 介面分頁
 # ============================================================
@@ -2189,7 +2211,7 @@ with tab1:
         "專注篩選：低檔盤整打底（60日區間位階）+ 均線多頭排列 "
         "(Close > 5MA > 10MA > 20MA) + 波幅收斂 + 投信連買鎖碼"
     )
-    t1c1, t1c2, t1c3, t1c4 = st.columns(4)
+    t1c1, t1c2, t1c3, t1c4, t1c5 = st.columns(5)
     with t1c1:
         max_cons_range = st.slider("近20日高低價波幅上限 (%)", 10.0, 35.0, 25.0, key="t1_range") / 100
     with t1c2:
@@ -2198,6 +2220,8 @@ with tab1:
         trust_min_lots = st.number_input("投信近5日淨買超下限 (張)", value=1, step=10, key="t1_trust_lots")
     with t1c4:
         trust_min_streak = st.slider("投信連續買超最少天數", 0, 5, 2, key="t1_streak")
+    with t1c5:
+        sector_cap1 = st.slider("同族群最多顯示 (0=不限)", 0, 5, 0, key="t1_cap")
 
     with st.spinner("⏳ 正在分析盤整打底、均線多頭排列與投信籌碼..."):
         snap1, latest_date, stale_cnt = fetch_watchlist_snapshot()
@@ -2251,6 +2275,10 @@ with tab1:
                 "⚠️ 取不到投信資料（請確認 FINMIND_TOKEN 與流量上限），本次只用價量條件篩選，"
                 "清單未經過投信連買驗證。"
             )
+        note1, warn1 = sector_concentration_note(df_filtered, "Industry")
+        if sector_cap1 > 0:
+            _sort1 = "trust_5d" if "trust_5d" in df_filtered.columns else "Position60"
+            df_filtered = apply_sector_cap(df_filtered, "Industry", sector_cap1, _sort1, ascending=(_sort1 == "Position60"))
         if not df_filtered.empty:
             display_df = pd.DataFrame(
                 {
@@ -2269,6 +2297,10 @@ with tab1:
                     df_filtered["trust_5d"] / df_filtered["Vol5"].replace(0, float("nan"))
                 ).apply(lambda x: "—" if pd.isna(x) else f"{x:.1%}")
             st.dataframe(display_df.reset_index(drop=True), use_container_width=True)
+            if note1:
+                (st.warning if warn1 else st.caption)(
+                    note1 + (f"｜已套用同族群最多顯示 {sector_cap1} 檔" if sector_cap1 > 0 else "")
+                )
         elif not df_price.empty:
             st.info("💡 價量條件有符合的標的，但沒有任何一檔通過投信連買條件。")
         else:
@@ -2462,7 +2494,7 @@ with tab2:
                         st.markdown("---")
                         continue
                     f = event_model["features"]
-                    st.metric("處置事件綜合分數", f"{event_model['score']} / 100", delta=event_model["direction"])
+                    st.metric("處置事件特徵分數（未回測）", f"{event_model['score']} / 100", delta=event_model["direction"])
                     st.write(
                         f"**事件層：** {event_model['event_score']} / 100 "
                         f"｜ **資金環境層：** {event_model['capital_score']} / 100"
@@ -2701,7 +2733,7 @@ with tab4:
         """
     )
     st.caption("營收 YoY、法人與融資皆為 FinMind 真實資料；查詢失敗的欄位顯示「—」並視為未通過，不會以亂數或預設值代替。")
-    col_cfg1, col_cfg2 = st.columns(2)
+    col_cfg1, col_cfg2, col_cfg3 = st.columns(3)
     with col_cfg1:
         bias_range = st.slider(
             "🛡️ 第5濾網：月線乖離率 (BIAS 20MA %) 防追高區間",
@@ -2710,6 +2742,8 @@ with tab4:
         )
     with col_cfg2:
         rev_min_input = st.number_input("📊 第1濾網：營收年增率 (YoY %) 最低門檻", value=8.0, step=1.0)
+    with col_cfg3:
+        sector_cap4 = st.number_input("🧺 同族群最多顯示檔數 (0=不限)", min_value=0, max_value=10, value=0, step=1)
 
     with st.spinner("⏳ 正在執行五維量化、籌碼質化與安全邊界交叉運算..."):
         df_smart = fetch_smart_screening_results_five_dimensions(
@@ -2727,6 +2761,14 @@ with tab4:
         col_m3.metric("⭐ 符合 4 維強勢標的", f"{len(df_four)} 檔", delta="潛力觀察")
         col_m4.metric("安全乖離率上限", f"+{bias_range[1]}%", delta="防追高門檻")
         st.markdown("---")
+
+        note4, warn4 = sector_concentration_note(pd.concat([df_five, df_four]), "Industry")
+        if note4:
+            (st.warning if warn4 else st.caption)(note4)
+        if sector_cap4 and sector_cap4 > 0:
+            df_five = apply_sector_cap(df_five, "Industry", sector_cap4, "PctChg")
+            df_four = apply_sector_cap(df_four, "Industry", sector_cap4, "PctChg")
+            st.caption(f"已套用同族群最多顯示 {int(sector_cap4)} 檔（依今日漲幅排序）。")
 
         fmt_yoy = lambda v: "—" if v is None or pd.isna(v) else f"{v:+.1f}%"
 
